@@ -1,46 +1,15 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/kiwibrowser/src.next/kiwi/kiwi_logo_circle.svg" alt="KiwiBrowser"
-	title="KiwiBrowser" width="200" height="200"/>
- </p>
-<p align="center">
-  <a href="https://github.com/kiwibrowser/src.next/releases">
-  <img src="https://img.shields.io/github/v/release/kiwibrowser/src.next?include_prereleases&label=latest%20release"/>
-</a>
-  <a href="https://github.com/kiwibrowser/src.next/release">
-<img src="https://img.shields.io/github/downloads/kiwibrowser/src.next/total?label=GitHub%20Downloads&color=%6BDDD5"></a>
-<a href="https://github.com/kiwibrowser/src.next/blob/kiwi/LICENSE">
-  <img src="https://img.shields.io/github/license/kiwibrowser/src.next?color=%236BDDD5"/></a>
+# YGoBrowser
 
-  </p>
+YGoBrowser 是 yeli19950109 独立维护的 Android 浏览器移植项目，源自 Kiwi Browser。开发分支为 `dev`，目标版本为 Chromium `159.0.8154.58`，Android 应用 ID 为 `io.github.yeli19950109.browser`。此分支仍在开发中。
 
-# Kiwi Browser
+[上游 Kiwi Browser](https://github.com/kiwibrowser/src.next) · [Chromium 源码修订](https://github.com/chromium/chromium/commit/dddaafb376caed960222ec039fe068737c3bb2db)
 
-Important note: Kiwi Browser is now archived. It will no longer be maintained after January 2025.
+## 构建
 
-<img src="https://edgemobilegrowth.microsoft.com/extension/kiwi_to_edge.jpeg" height="100" />
+在 GitHub Actions 的 `build_apk.yml` 中选择 `dev`。工作流在固定的 Chromium 源码上应用 `.build/chromium-159/` 下的补丁，使用同目录的 `args.gn` 编译 arm64 APK。仓库根目录中的 Kiwi 历史源码可用于对照移植。可通过仓库变量 `CHROMIUM_ANDROID_RUNNER` 指定已有的 Linux 构建机标签。
 
-To support users who rely on extensions, we've partnered with the Microsoft Edge team to offer a smooth migration path.
+开发 APK 使用每次构建临时生成的证书。不同构建之间覆盖安装需要同一签名密钥。构建通过后可从该次 Actions 的 artifacts 下载。
 
-Clicking <a href="https://edgemobileapp.microsoft.com/?adjustId=1mfkz3u3_1m6jnsdw">the link</a> will prompt you to install Microsoft Edge, reveal a hidden message in the Edge Extensions Hub, and uNBlock a powerful Manifest V2 extension there.
+## 版权
 
-The extensions code for Kiwi Browser also has been integrated into the development version of Microsoft Edge: [Microsoft Edge Canary](https://play.google.com/store/apps/details?id=com.microsoft.emmx.canary).
-
-To install extensions on Microsoft Edge Canary:
-
-1. Open **Microsoft Edge Canary** and go to **Settings > About Microsoft Edge**.  
-2. Tap the **Edge build number** (e.g., `xx.0.2487.0`) 5 times to enable **Developer Options**.  
-3. In Developer Options, select **Extension install by id**.  
-
-To find the extension ID:  
-- Open the [Microsoft Edge Web Store](https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home).  
-- Locate and select the desired extension.  
-- Copy the ID from the URL (e.g., for Bitwarden, the ID is `jbkfoedolllekgbhcbcoahefnbanhhlh` from the URL ending).  
-
-4. Paste the extension ID into the **Extension install by id** field.  
-5. The extension will install.  
-
-If you really need Kiwi Browser, you can download the [latest published version of Kiwi Browser here](https://github.com/kiwibrowser/src.next/releases/tag/14310011181). Do not download Kiwi Browser from any other sources.
-
-While your Kiwi Browser installation will still work for some time, it’s essential to explore alternatives like [Microsoft Edge Canary](https://play.google.com/store/apps/details?id=com.microsoft.emmx.canary), [Vivaldi Browser](https://play.google.com/store/apps/details?id=com.vivaldi.browser) or [Mozilla Firefox](https://play.google.com/store/apps/details?id=org.mozilla.firefox) to stay secure and up-to-date.
-
--- Arnaud.
+本项目保留 Geometry OU (Kiwi Browser) 的版权声明、BSD 三条款及免责声明。APK 在 assets 中附带上游许可证，分发目录也包含一份副本。Chromium 及其第三方组件保留各自的许可证。[Kiwi 许可证全文](LICENSE)

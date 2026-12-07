@@ -69,3 +69,23 @@ index cc1f2a3..d63095c 100644
 +    <string name="search_widget_title" translatable="false">YGoBrowser search</string>
 +    <string name="quick_action_search_widget_title" translatable="false">YGoBrowser quick action search</string>
  </resources>
+diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
+index f8363d5..1a5c61e 100644
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -1,9 +1,9 @@
+-COMPANY_FULLNAME=The Chromium Authors
+-COMPANY_SHORTNAME=The Chromium Authors
+-PRODUCT_FULLNAME=Chromium
+-PRODUCT_SHORTNAME=Chromium
+-PRODUCT_INSTALLER_FULLNAME=Chromium Installer
+-PRODUCT_INSTALLER_SHORTNAME=Chromium Installer
++COMPANY_FULLNAME=yeli19950109
++COMPANY_SHORTNAME=yeli19950109
++PRODUCT_FULLNAME=YGoBrowser
++PRODUCT_SHORTNAME=YGoBrowser
++PRODUCT_INSTALLER_FULLNAME=YGoBrowser Installer
++PRODUCT_INSTALLER_SHORTNAME=YGoBrowser Installer
+ COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+ MAC_BUNDLE_ID=org.chromium.Chromium
+ MAC_CREATOR_CODE=Cr24

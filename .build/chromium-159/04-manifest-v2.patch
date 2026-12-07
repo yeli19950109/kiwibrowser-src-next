@@ -1,0 +1,147 @@
+diff --git a/chrome/browser/about_flags.cc b/chrome/browser/about_flags.cc
+index 5a80584..d43c6cb 100644
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -14105,6 +14105,10 @@ const FeatureEntry kFeatureEntries[] = {
+ #endif
+ 
+ #if BUILDFLAG(ENABLE_DESKTOP_ANDROID_EXTENSIONS)
++    {"ygobrowser-manifest-v2", "Legacy Manifest V2 extensions",
++     "Allow installing Manifest V2 extensions from the store or as unpacked "
++     "extensions in YGoBrowser.", kOsAndroid,
++     FEATURE_VALUE_TYPE(extensions_features::kYGoBrowserManifestV2)},
+     {"unify-wait-for-cookies", flag_descriptions::kUnifyWaitForCookiesName,
+      flag_descriptions::kUnifyWaitForCookiesDescription, kOsAndroid,
+      FEATURE_VALUE_TYPE(switches::kUnifyWaitForCookies)},
+diff --git a/chrome/browser/extensions/manifest_v2_util_unittest.cc b/chrome/browser/extensions/manifest_v2_util_unittest.cc
+index 2d2f3ab..869e32c 100644
+--- a/chrome/browser/extensions/manifest_v2_util_unittest.cc
++++ b/chrome/browser/extensions/manifest_v2_util_unittest.cc
+@@ -4,11 +4,14 @@
+ 
+ #include "extensions/browser/manifest_v2_util.h"
+ 
++#include "base/test/scoped_feature_list.h"
+ #include "base/test/values_test_util.h"
+ #include "chrome/browser/extensions/extension_service_test_base.h"
+ #include "components/sync_preferences/testing_pref_service_syncable.h"
+ #include "extensions/browser/pref_names.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_builder.h"
++#include "extensions/common/extension_features.h"
+ #include "extensions/common/mojom/manifest.mojom.h"
+ 
+ namespace extensions::manifest_v2_util {
+@@ -92,6 +95,20 @@ class ManifestV2UtilUnitTest : public ExtensionServiceTestBase {
+   }
+ };
+ 
++#if BUILDFLAG(ENABLE_DESKTOP_ANDROID_EXTENSIONS)
++TEST_F(ManifestV2UtilUnitTest, YGoBrowserLegacyManifestOptIn) {
++  base::test::ScopedFeatureList features;
++  features.InitAndEnableFeature(extensions_features::kYGoBrowserManifestV2);
++  using Type = Manifest::Type;
++  using Location = mojom::ManifestLocation;
++  EXPECT_FALSE(IsExtensionAffected(2, Type::kExtension, Location::kInternal));
++  EXPECT_FALSE(IsExtensionAffected(2, Type::kExtension, Location::kUnpacked));
++  EXPECT_TRUE(IsExtensionAffected(2, Type::kExtension, Location::kExternalPref));
++  EXPECT_TRUE(IsExtensionAffected(2, Type::kUserScript, Location::kInternal));
++  EXPECT_TRUE(IsExtensionAffected(1, Type::kExtension, Location::kInternal));
++}
++#endif
++
+ // Tests that user-visible MV2 extensions are properly considered affected by
+ // the MV2 deprecation.
+ TEST_F(ManifestV2UtilUnitTest, UserVisibleMV2ExtensionsAreAffected) {
+diff --git a/chrome/common/extensions/api/api_sources.gni b/chrome/common/extensions/api/api_sources.gni
+index 60af02a..5ba3d71 100644
+--- a/chrome/common/extensions/api/api_sources.gni
++++ b/chrome/common/extensions/api/api_sources.gni
+@@ -67,6 +67,13 @@ uncompiled_sources_ = [
+   "top_sites.json",
+ ]
+ 
++if (enable_extensions || enable_desktop_android_extensions) {
++  uncompiled_sources_ += [
++    "browser_action.json",
++    "page_action.json",
++  ]
++}
++
+ # Some APIs rely on types and headers from other APIs.
+ types_only_schema_sources_ = []
+ 
+@@ -132,11 +139,6 @@ if (enable_extensions) {
+     schema_sources_ += [ "pdf_viewer_private.idl" ]
+   }
+ 
+-  uncompiled_sources_ += [
+-    "browser_action.json",
+-    "page_action.json",
+-  ]
+-
+   if (is_chromeos) {
+     uncompiled_sources_ += [
+       "chromeos_info_private.json",
+diff --git a/extensions/browser/manifest_v2_util.cc b/extensions/browser/manifest_v2_util.cc
+index 08d7786..5e34009 100644
+--- a/extensions/browser/manifest_v2_util.cc
++++ b/extensions/browser/manifest_v2_util.cc
+@@ -4,9 +4,12 @@
+ 
+ #include "extensions/browser/manifest_v2_util.h"
+ 
++#include "base/feature_list.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/extension_features.h"
+ #include "extensions/common/manifest.h"
++#include "extensions/common/mojom/manifest.mojom.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+@@ -20,6 +23,16 @@ bool IsExtensionAffected(const Extension& extension) {
+ bool IsExtensionAffected(int manifest_version,
+                          Manifest::Type manifest_type,
+                          mojom::ManifestLocation manifest_location) {
++#if BUILDFLAG(ENABLE_DESKTOP_ANDROID_EXTENSIONS)
++  // YGoBrowser can opt in to user-installed MV2 extensions. Preserve Chromium's
++  // treatment of external installs, other manifest types and earlier versions.
++  if (manifest_version == 2 && manifest_type == Manifest::Type::kExtension &&
++      (manifest_location == mojom::ManifestLocation::kInternal ||
++       manifest_location == mojom::ManifestLocation::kUnpacked) &&
++      base::FeatureList::IsEnabled(extensions_features::kYGoBrowserManifestV2)) {
++    return false;
++  }
++#endif
+   // Only extensions < MV3.
+   if (manifest_version >= 3) {
+     return false;
+diff --git a/extensions/common/extension_features.cc b/extensions/common/extension_features.cc
+index 6b015bc..9baca2d 100644
+--- a/extensions/common/extension_features.cc
++++ b/extensions/common/extension_features.cc
+@@ -298,4 +298,8 @@ BASE_FEATURE(kRestrictGeneratedPathsInWebAccessibleResources,
+ BASE_FEATURE(kRestrictMessagingReceiverFramesToExtensionProcesses,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++#if BUILDFLAG(ENABLE_DESKTOP_ANDROID_EXTENSIONS)
++BASE_FEATURE(kYGoBrowserManifestV2, base::FEATURE_DISABLED_BY_DEFAULT);
++#endif
++
+ }  // namespace extensions_features
+diff --git a/extensions/common/extension_features.h b/extensions/common/extension_features.h
+index 59c184d..fc9d341 100644
+--- a/extensions/common/extension_features.h
++++ b/extensions/common/extension_features.h
+@@ -426,6 +426,10 @@ BASE_DECLARE_FEATURE(kRestrictGeneratedPathsInWebAccessibleResources);
+ // stable without issues.
+ BASE_DECLARE_FEATURE(kRestrictMessagingReceiverFramesToExtensionProcesses);
+ 
++#if BUILDFLAG(ENABLE_DESKTOP_ANDROID_EXTENSIONS)
++BASE_DECLARE_FEATURE(kYGoBrowserManifestV2);
++#endif
++
+ }  // namespace extensions_features
+ 
+ #endif  // EXTENSIONS_COMMON_EXTENSION_FEATURES_H_
