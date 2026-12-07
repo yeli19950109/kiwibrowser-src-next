@@ -1,0 +1,58 @@
+diff --git a/chrome/browser/extensions/desktop_android_extensions_browsertest.cc b/chrome/browser/extensions/desktop_android_extensions_browsertest.cc
+index a6a4308..e35f8d1 100644
+--- a/chrome/browser/extensions/desktop_android_extensions_browsertest.cc
++++ b/chrome/browser/extensions/desktop_android_extensions_browsertest.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "base/strings/stringprintf.h"
++#include "base/test/scoped_feature_list.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "chrome/browser/extensions/chrome_test_extension_loader.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
+@@ -18,6 +19,7 @@
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/browser/user_script_manager.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/extension_features.h"
+ #include "extensions/common/file_util.h"
+ #include "extensions/common/manifest_handlers/content_scripts_handler.h"
+ #include "extensions/test/extension_test_message_listener.h"
+@@ -80,6 +82,37 @@ IN_PROC_BROWSER_TEST_F(DesktopAndroidExtensionsBrowserTest, SanityCheck) {
+             content::EvalJs(GetActiveWebContents(), "document.body.innerText"));
+ }
+ 
++class YGoBrowserLegacyActionTest : public DesktopAndroidExtensionsBrowserTest {
++ public:
++  YGoBrowserLegacyActionTest() {
++    features_.InitAndEnableFeature(extensions_features::kYGoBrowserManifestV2);
++  }
++
++ private:
++  base::test::ScopedFeatureList features_;
++};
++
++IN_PROC_BROWSER_TEST_F(YGoBrowserLegacyActionTest, BrowserActionTitle) {
++  TestExtensionDir dir;
++  dir.WriteManifest(R"({
++    "name": "Legacy action test",
++    "version": "1",
++    "manifest_version": 2,
++    "browser_action": {"default_title": "YGo action"}
++  })");
++  dir.WriteFile(FILE_PATH_LITERAL("page.html"), "<title>Legacy action</title>");
++  ChromeTestExtensionLoader loader(GetBrowserContext());
++  // Chromium emits a deprecation warning for all unpacked MV2 extensions.
++  loader.set_ignore_manifest_warnings(true);
++  auto extension = loader.LoadExtension(dir.UnpackedPath());
++  ASSERT_TRUE(extension);
++  ASSERT_TRUE(content::NavigateToURL(GetActiveWebContents(),
++                                     extension->GetResourceURL("page.html")));
++  EXPECT_EQ("YGo action", content::EvalJs(GetActiveWebContents(), R"(
++    new Promise(resolve => chrome.browserAction.getTitle({}, resolve))
++  )"));
++}
++
+ // Tests the ability to parse and validate a simple extension.
+ IN_PROC_BROWSER_TEST_F(DesktopAndroidExtensionsBrowserTest,
+                        ParseAndValidateASimpleExtension) {
