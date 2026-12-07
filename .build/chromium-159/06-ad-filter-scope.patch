@@ -1,0 +1,120 @@
+diff --git a/chrome/browser/about_flags.cc b/chrome/browser/about_flags.cc
+index d43c6cb..cfa13c8 100644
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -191,6 +191,7 @@
+ #include "components/subscription_eligibility/subscription_eligibility_service.h"
+ #include "components/supervised_user/core/common/features.h"
+ #include "components/supervised_user/core/common/supervised_user_constants.h"
++#include "components/subresource_filter/core/browser/subresource_filter_features.h"
+ #include "components/sync/base/command_line_switches.h"
+ #include "components/sync/base/features.h"
+ #include "components/sync_preferences/features.h"
+@@ -14097,6 +14098,10 @@ const FeatureEntry kFeatureEntries[] = {
+      FEATURE_VALUE_TYPE(autofill::features::kAutofillEnableWalletGmailOffers)},
+ 
+ #if BUILDFLAG(IS_ANDROID)
++    {"ygobrowser-filter-ads", "Apply ad filtering on all sites",
++     "Apply the installed Chromium subresource ruleset on all sites. "
++     "Site exceptions still apply.", kOsAndroid,
++     FEATURE_VALUE_TYPE(subresource_filter::kYGoBrowserFilterAdsOnAllSites)},
+     {"desktop-android-file-picker-for-media",
+      flag_descriptions::kDesktopAndroidFilePickerForMediaName,
+      flag_descriptions::kDesktopAndroidFilePickerForMediaDescription,
+diff --git a/chrome/browser/flag-metadata.json b/chrome/browser/flag-metadata.json
+index e8ed4ad..8b84c57 100644
+--- a/chrome/browser/flag-metadata.json
++++ b/chrome/browser/flag-metadata.json
+@@ -10686,6 +10686,16 @@
+     "owners": [ "//chrome/android/feed/OWNERS", "feed@chromium.org" ],
+     "expiry_milestone": 120
+   },
++  {
++    "name": "ygobrowser-filter-ads",
++    "owners": [ "22110692+yeli19950109@users.noreply.github.com" ],
++    "expiry_milestone": -1
++  },
++  {
++    "name": "ygobrowser-manifest-v2",
++    "owners": [ "22110692+yeli19950109@users.noreply.github.com" ],
++    "expiry_milestone": -1
++  },
+   {
+     "name": "zero-copy-video-capture",
+     "owners": [
+diff --git a/chrome/browser/flag-never-expire-list.json b/chrome/browser/flag-never-expire-list.json
+index c1f5091..7be3967 100644
+--- a/chrome/browser/flag-never-expire-list.json
++++ b/chrome/browser/flag-never-expire-list.json
+@@ -146,5 +146,7 @@
+   "webrtc-hw-encoding",
+   "webtransport-developer-mode",
+   "webxr-runtime",
+-  "windows-system-tracing"
++  "windows-system-tracing",
++  "ygobrowser-filter-ads",
++  "ygobrowser-manifest-v2"
+ ]
+diff --git a/components/subresource_filter/core/browser/subresource_filter_features.cc b/components/subresource_filter/core/browser/subresource_filter_features.cc
+index 888b654..e67ae46 100644
+--- a/components/subresource_filter/core/browser/subresource_filter_features.cc
++++ b/components/subresource_filter/core/browser/subresource_filter_features.cc
+@@ -185,6 +185,14 @@ std::vector<Configuration> ParseEnabledConfigurations() {
+   std::vector<Configuration> configs;
+   if (base::FeatureList::IsEnabled(kSafeBrowsingSubresourceFilter)) {
+     configs = FillEnabledPresetConfigurations(&params);
++    if (base::FeatureList::IsEnabled(kYGoBrowserFilterAdsOnAllSites)) {
++      Configuration all_sites(mojom::ActivationLevel::kEnabled,
++                              ActivationScope::ALL_SITES);
++      // Prefer live filtering to ad tagging's dry run (500). More specific
++      // Better Ads and phishing configurations retain precedence (800/1000).
++      all_sites.activation_conditions.priority = 600;
++      configs.push_back(std::move(all_sites));
++    }
+   }
+ 
+   Configuration experimental_config = ParseExperimentalConfiguration(&params);
+@@ -241,6 +249,8 @@ BASE_FEATURE(kSafeBrowsingSubresourceFilter,
+              "SubresourceFilter",
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++BASE_FEATURE(kYGoBrowserFilterAdsOnAllSites, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ BASE_FEATURE(kFilterAdsOnAbusiveSites, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kAdsInterventionsEnforced, base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/subresource_filter/core/browser/subresource_filter_features.h b/components/subresource_filter/core/browser/subresource_filter_features.h
+index f1935c1..e87f0bc 100644
+--- a/components/subresource_filter/core/browser/subresource_filter_features.h
++++ b/components/subresource_filter/core/browser/subresource_filter_features.h
+@@ -185,6 +185,9 @@ scoped_refptr<ConfigurationList> GetAndSetActivateConfigurations(
+ // The primary toggle to enable/disable the Safe Browsing Subresource Filter.
+ BASE_DECLARE_FEATURE(kSafeBrowsingSubresourceFilter);
+ 
++// Opt in to applying the installed ruleset to all sites in YGoBrowser.
++BASE_DECLARE_FEATURE(kYGoBrowserFilterAdsOnAllSites);
++
+ // Enables the blocking of ads on sites that are abusive.
+ BASE_DECLARE_FEATURE(kFilterAdsOnAbusiveSites);
+ 
+diff --git a/components/subresource_filter/core/browser/subresource_filter_features_unittest.cc b/components/subresource_filter/core/browser/subresource_filter_features_unittest.cc
+index bc0e348..547556e 100644
+--- a/components/subresource_filter/core/browser/subresource_filter_features_unittest.cc
++++ b/components/subresource_filter/core/browser/subresource_filter_features_unittest.cc
+@@ -133,6 +133,16 @@ class SubresourceFilterFeaturesTest : public ::testing::Test {
+   }
+ };
+ 
++TEST_F(SubresourceFilterFeaturesTest, FilterAdsOnAllSites) {
++  base::test::ScopedFeatureList features;
++  features.InitWithFeatures(
++      {kSafeBrowsingSubresourceFilter, kYGoBrowserFilterAdsOnAllSites}, {});
++  Configuration expected(mojom::ActivationLevel::kEnabled,
++                         ActivationScope::ALL_SITES);
++  expected.activation_conditions.priority = 600;
++  EXPECT_TRUE(HasEnabledConfiguration(expected));
++}
++
+ TEST_F(SubresourceFilterFeaturesTest, ActivationLevel) {
+   const struct {
+     bool feature_enabled;

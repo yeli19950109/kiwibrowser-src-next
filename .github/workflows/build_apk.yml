@@ -38,15 +38,29 @@ jobs:
             /opt/hostedtoolcache/CodeQL /usr/share/swift "$ANDROID_HOME/system-images"
           df -h "$GITHUB_WORKSPACE"
 
-      - name: Sync Chromium and Android dependencies
+      - name: Fetch build tools
         run: |
           git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
           export PATH="$GITHUB_WORKSPACE/depot_tools:$PATH"
           echo "$GITHUB_WORKSPACE/depot_tools" >> "$GITHUB_PATH"
+
+      - name: Check out full Chromium source
+        run: |
           git -C src sparse-checkout disable
           git -C src remote set-url origin https://chromium.googlesource.com/chromium/src.git
-          gclient config --unmanaged https://chromium.googlesource.com/chromium/src.git
-          echo "target_os = ['android']" >> .gclient
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Sync Android build dependencies
+        run: |
+          cat > .gclient <<'EOF'
+          solutions = [{
+            "name": "src",
+            "url": "https://chromium.googlesource.com/chromium/src.git",
+            "managed": False,
+            "custom_vars": {"checkout_configuration": "small"},
+          }]
+          target_os = ["android"]
+          EOF
           gclient sync --no-history --nohooks --revision "src@$CHROMIUM_REV"
           src/build/install-build-deps.sh --android --no-prompt
           gclient runhooks
