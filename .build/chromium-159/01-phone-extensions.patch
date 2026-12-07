@@ -1,0 +1,51 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 44e33fe..15ad9d5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4827,20 +4827,17 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                 RecordUserAction.record("MobileMenuRecentEntry");
+             }
+         } else if (id == R.id.extensions_menu_menu_id) {
++            ToolbarManager toolbar = getToolbarManager();
+             ExtensionsToolbarCoordinator coordinator =
+-                    assumeNonNull(getToolbarManager()).getExtensionsToolbarCoordinator();
+-            assumeNonNull(coordinator);
+-            coordinator.showExtensionsMenu();
++                    toolbar == null ? null : toolbar.getExtensionsToolbarCoordinator();
++            if (coordinator == null) {
++                openExtensionsManagementPage(currentTab);
++            } else {
++                coordinator.showExtensionsMenu();
++            }
+             RecordUserAction.record("MobileMenuExtensionsMenu");
+         } else if (id == R.id.manage_extensions_menu_id) {
+-            LoadUrlParams params =
+-                    new LoadUrlParams(
+-                            UrlConstants.CHROME_EXTENSIONS_URL, PageTransition.AUTO_TOPLEVEL);
+-            getTabCreator(/* incognito= */ false)
+-                    .createNewTab(
+-                            params,
+-                            TabLaunchType.FROM_CHROME_UI,
+-                            getCurrentTabModel().isIncognito() ? null : currentTab);
++            openExtensionsManagementPage(currentTab);
+             RecordUserAction.record("MobileMenuManageExtensions");
+             Profile profile = mTabModelProfileSupplier.get();
+             if (profile != null) {
+@@ -5047,6 +5044,17 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         return true;
+     }
+ 
++    private void openExtensionsManagementPage(@Nullable Tab currentTab) {
++        LoadUrlParams params =
++                new LoadUrlParams(
++                        UrlConstants.CHROME_EXTENSIONS_URL, PageTransition.AUTO_TOPLEVEL);
++        getTabCreator(/* incognito= */ false)
++                .createNewTab(
++                        params,
++                        TabLaunchType.FROM_CHROME_UI,
++                        getCurrentTabModel().isIncognito() ? null : currentTab);
++    }
++
+     private static int getTabIndexForSelectTabAction(int id) {
+         if (id == R.id.select_tab_0) return 0;
+         if (id == R.id.select_tab_1) return 1;

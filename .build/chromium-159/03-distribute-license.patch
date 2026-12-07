@@ -1,0 +1,12 @@
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 31655cd..a549bac 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -1937,6 +1937,7 @@ if (_is_default_toolchain) {
+     android_assets(target_name) {
+       assert("${_variant}_pak_assets" == target_name)
+       sources = [
++        "YGoBrowser-Kiwi-LICENSE.txt",
+         "$target_gen_dir/${_variant}_paks/chrome_100_percent.pak",
+         "$target_gen_dir/${_variant}_paks/resources.pak",
+       ]
