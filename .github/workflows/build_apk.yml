@@ -1,65 +1,91 @@
-# Build APKs for Kiwi Browser Next
-name: 'Any branch: Build APK'
+name: Build Kiwi APK on Chromium 159
 
-# Controls when the action will run. Triggers the workflow on pull request events or manual trigger
-on:
-  pull_request:
-    branches:
-      - kiwi
-  workflow_dispatch:
+on: workflow_dispatch
 
-concurrency: build_test_apk
+permissions:
+  contents: read
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+env:
+  CHROMIUM_TAG: 159.0.8154.58
+  CHROMIUM_REV: dddaafb376caed960222ec039fe068737c3bb2db
+  KIWI_BASE: b2a61e552c940b89d2ae504de720832780f4e7ea
+
 jobs:
   build:
-    # The type of runner that the job will run on
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
     steps:
-      - name: Get branch name
-        id: branch-name
-        uses: tj-actions/branch-names@v4.8
-    
-      - name: Building APK (if manually triggered)
-        if: github.event_name != 'pull_request'
-        run: curl --http1.0 --no-buffer -s 'http://longbuild.find.kiwi/build_apk.php?build_key=${{ secrets.BUILD_KEY }}&git_user=${{ github.repository_owner }}&git_repository=${{ github.event.repository.name }}&git_runid=${{ github.run_id }}&git_branch=${{ steps.branch-name.outputs.current_branch }}'
-
-      # Variables are from: https://docs.github.com/en/developers/webhooks-and-events/webhooks/webhook-events-and-payloads#pullrequestevent
-      # and https://docs.github.com/en/rest/reference/pulls
-      - name: Building APK (if pull request)
-        if: github.event_name == 'pull_request'
-        run: curl --http1.0 --no-buffer -s 'http://longbuild.find.kiwi/build_apk.php?build_key=${{ secrets.BUILD_KEY }}&git_user=${{ github.event.pull_request.head.repo.owner.login }}&git_repository=${{ github.event.pull_request.head.repo.name }}&git_runid=${{ github.run_id }}&git_branch=${{ github.event.pull_request.head.ref }}'
-
-      - name: Downloading APK
-        if: github.event_name != 'pull_request'
-        run: wget -q 'https://build.find.kiwi/apks/${{ github.run_id }}/out.apk'
-
-      - name: Creating release
-        if: github.event_name != 'pull_request'
-        id: create_release
-        uses: actions/create-release@v1.1.4
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v4
         with:
-          tag_name: ${{ github.run_id }}
-          release_name: Test build ${{ github.run_id }} initiated by ${{ github.actor }}
-          draft: true
-          prerelease: true
-          body: |
-            This is a test build initiated by ${{ github.actor }}.
+          path: kiwi
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Uploading test apk (arm64)
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply Kiwi source changes to the pinned Android Stable revision
+        run: |
+          paths=(base chrome components content extensions net remoting services third_party ui)
+          git -C kiwi diff --binary --full-index --no-renames "$KIWI_BASE" HEAD -- "${paths[@]}" > kiwi.patch
+          test -s kiwi.patch
+          git -C kiwi diff --no-renames --name-only "$KIWI_BASE" HEAD -- "${paths[@]}" | sed 's,^,/,' > paths.txt
+
+          git init src
+          git -C src remote add origin https://chromium.googlesource.com/chromium/src.git
+          git -C src config remote.origin.promisor true
+          git -C src config remote.origin.partialclonefilter blob:none
+          git -C src sparse-checkout set --no-cone --stdin < paths.txt
+          git -C src fetch --no-tags --depth=1 --filter=blob:none origin "refs/tags/$CHROMIUM_TAG"
+          test "$(git -C src rev-parse FETCH_HEAD^{commit})" = "$CHROMIUM_REV"
+          git -C src checkout --detach "$CHROMIUM_REV"
+          # Let git use the original preimages from Kiwi for a three-way merge.
+          realpath kiwi/.git/objects > src/.git/objects/info/alternates
+          git -C src apply --3way --index ../kiwi.patch
+
+      - name: Fetch Android build dependencies
+        run: |
+          git -C src sparse-checkout disable
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          export PATH="$GITHUB_WORKSPACE/depot_tools:$PATH"
+          echo "$GITHUB_WORKSPACE/depot_tools" >> "$GITHUB_PATH"
+          gclient config --unmanaged https://chromium.googlesource.com/chromium/src.git
+          echo "target_os = ['android']" >> .gclient
+          gclient sync --no-history --nohooks --revision "src@$CHROMIUM_REV"
+          src/build/install-build-deps.sh --android --no-prompt
+          gclient runhooks
+
+      - name: Compile and verify an arm64 test APK
+        working-directory: src
+        run: |
+          keytool -genkeypair -keystore kiwi-test.jks -storepass changeit -keypass changeit \
+            -alias kiwi-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Unofficial Kiwi Test"
+          gn gen out/Kiwi --fail-on-unused-args --args='target_os="android" target_cpu="arm64" is_debug=false symbol_level=0 is_component_build=false enable_extensions=true chrome_public_manifest_package="com.kiwibrowser.browser.dev" android_keystore_path="//kiwi-test.jks" android_keystore_name="kiwi-test" android_keystore_password="changeit"'
+          autoninja -C out/Kiwi chrome_public_apk
+          apk="out/Kiwi/apks/ChromePublic.apk"
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$build_tools/apksigner" verify "$apk"
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.kiwibrowser.browser.dev'" "$RUNNER_TEMP/badging"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging"
+          cp "$apk" "../kiwi-$CHROMIUM_TAG-arm64.apk"
+
+      - uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./out.apk
-          asset_name: ${{ github.repository_owner }}.${{ github.event.repository.name }}.${{ steps.branch-name.outputs.current_branch }}.${{ github.run_id }}-unofficial-arm64.apk
-          asset_content_type: application/vnd.android.package-archive
+          name: kiwi-apk
+          path: kiwi-*-arm64.apk
+          if-no-files-found: error
 
-      - name: Displaying download link
-        run: echo "Build can be downloaded at https://build.find.kiwi/apks/${{ github.run_id }}/out.apk"
-
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiwi-apk
+      - name: Publish the verified test package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "kiwi-$CHROMIUM_TAG-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" kiwi-*-arm64.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Kiwi for Android · Chromium $CHROMIUM_TAG (arm64 test)" \
+            --notes "Unofficial test build with a one-time signing key. Package: com.kiwibrowser.browser.dev. Chromium revision: $CHROMIUM_REV. Kiwi revision: $GITHUB_SHA."
