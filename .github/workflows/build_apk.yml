@@ -35,8 +35,17 @@ jobs:
         if: runner.environment == 'github-hosted'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc \
-            /opt/hostedtoolcache/CodeQL /usr/share/swift "$ANDROID_HOME/system-images"
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/lib/android/sdk
           df -h "$GITHUB_WORKSPACE"
+
+      - name: Sample free space during checkout and compilation
+        run: |
+          (
+            while true; do
+              df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1
+              sleep 30
+            done
+          ) > "$RUNNER_TEMP/free-space-bytes" 2>/dev/null < /dev/null &
 
       - name: Fetch build tools
         run: |
@@ -85,7 +94,7 @@ jobs:
       - name: Verify identity, signature, architecture and license
         run: |
           apk=src/out/YGoBrowser/apks/ChromePublic.apk
-          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          build_tools=src/third_party/android_sdk/public/build-tools/37.0.0
           "$build_tools/apksigner" verify "$apk"
           "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
           grep -F "package: name='io.github.yeli19950109.browser'" "$RUNNER_TEMP/badging"
@@ -101,3 +110,15 @@ jobs:
           name: YGoBrowser-arm64-dev
           path: distribution/
           if-no-files-found: error
+
+      - name: Report observed disk usage
+        if: always()
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          samples="$RUNNER_TEMP/free-space-bytes"
+          if test -s "$samples"; then
+            df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1 >> "$samples"
+            awk 'NR == 1 { initial = low = $1 } $1 < low { low = $1 }
+              END { printf "Initial free space: %.1f GiB. Minimum sampled free space: %.1f GiB. Peak sampled increase in disk use: %.1f GiB.\n", initial/1073741824, low/1073741824, (initial-low)/1073741824 }' \
+              "$samples" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
