@@ -28,12 +28,23 @@ jobs:
           git -C kiwi diff --no-renames --name-only "$KIWI_BASE" HEAD -- "${paths[@]}" | sed 's,^,/,' > paths.txt
 
           git init src
-          git -C src remote add origin https://chromium.googlesource.com/chromium/src.git
+          git -C src remote add origin https://github.com/chromium/chromium.git
           git -C src config remote.origin.promisor true
           git -C src config remote.origin.partialclonefilter blob:none
           git -C src sparse-checkout set --no-cone --stdin < paths.txt
           git -C src fetch --no-tags --depth=1 --filter=blob:none origin "refs/tags/$CHROMIUM_TAG"
           test "$(git -C src rev-parse FETCH_HEAD^{commit})" = "$CHROMIUM_REV"
+          # A modified file that moved upstream needs a port before the APK can build.
+          export LC_ALL=C
+          git -C src ls-tree -r --name-only "$CHROMIUM_REV" | sort > chromium-paths.txt
+          git -C kiwi diff --diff-filter=M --no-renames --name-only "$KIWI_BASE" HEAD -- "${paths[@]}" | sort > modified-paths.txt
+          comm -23 modified-paths.txt chromium-paths.txt > missing-paths.txt
+          if [[ -s missing-paths.txt ]]; then
+            echo "Kiwi modifies $(wc -l < missing-paths.txt) paths absent in Chromium $CHROMIUM_TAG:"
+            cat missing-paths.txt
+            { echo '### Kiwi source paths requiring a port'; echo '~~~'; cat missing-paths.txt; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           git -C src checkout --detach "$CHROMIUM_REV"
           # Let git use the original preimages from Kiwi for a three-way merge.
           realpath kiwi/.git/objects > src/.git/objects/info/alternates
@@ -41,6 +52,7 @@ jobs:
 
       - name: Fetch Android build dependencies
         run: |
+          git -C src remote set-url origin https://chromium.googlesource.com/chromium/src.git
           git -C src sparse-checkout disable
           git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
           export PATH="$GITHUB_WORKSPACE/depot_tools:$PATH"
